@@ -16,6 +16,7 @@ ikkje seg til på i og med for av om som må skal vil min mitt mine meg deg lage
 fikk får få noe noen rar veldig bare så hei hallo""".split())
 
 HILSEN = ("hei", "hallo", "heisann", "god morgen", "hvem er du", "hva kan du", "hjelp")
+_HILSEN_RE = r"(?:" + "|".join(HILSEN) + r")\b[\s,.!?:;–-]*"
 
 SYSTEM = (
     "Du er en IT-assistent for lageransatte i Norge. Regler:\n"
@@ -40,6 +41,15 @@ def ord_i(tekst):
     """Viktige ord (de 5 første bokstavene, så 'skanneren' og 'skanner' matcher)."""
     ord_ = re.findall(r"[a-zæøå0-9-]+", tekst.lower())
     return {o[:5] for o in ord_ if len(o) > 2 and o not in STOPPORD}
+
+def uten_hilsen(tekst):
+    """Fjerner hilsener først i meldingen: 'Hei, skanneren virker ikke' -> 'skanneren virker ikke'."""
+    return re.sub(rf"^\s*(?:{_HILSEN_RE})+", "", tekst, flags=re.I).strip()
+
+def er_bare_hilsen(tekst):
+    """Sant hvis meldingen har en hilsen og ingen andre viktige ord."""
+    rest, antall = re.subn(rf"\b{_HILSEN_RE}", " ", tekst, flags=re.I)
+    return antall > 0 and not ord_i(rest) - {"hjelp"}
 
 def embed(tekst, type_="search_document"):
     # nomic-embed-text gir bedre treff med merkelapp foran teksten
@@ -68,10 +78,9 @@ class Assistent:
                 "\n\nBeskriv problemet ditt, for eksempel «Skanneren kobler seg ikke til».")
 
     def svar(self, sporsmal, bruk_ai=False, terskel=TERSKEL):
-        tekst_lav = sporsmal.lower().strip(" ?!.")
-        if any(tekst_lav == h or tekst_lav.startswith(h + " ") or h in ("hvem er du", "hva kan du") and h in tekst_lav
-               for h in HILSEN):
+        if er_bare_hilsen(sporsmal):
             return self.presentasjon(), [], []
+        sporsmal = uten_hilsen(sporsmal)
         scoret = self.finn(sporsmal, antall=4)
         sp_ord = ord_i(sporsmal)
         # Hybrid-søk: høy AI-likhet OG minst ett viktig ord felles med rutinen
